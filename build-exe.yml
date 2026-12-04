@@ -1,0 +1,122 @@
+# FormularioPro — Build EXE con GitHub Actions
+# ============================================================
+# DONDE VA ESTE ARCHIVO EN TU REPO:
+#   .github/workflows/build-exe.yml
+#   (repo: efrathewolf/FormularioPro)
+#
+# REQUISITOS EN LA RAIZ DEL REPO:
+#   main.py           -> tu app de Streamlit
+#   requirements.txt  -> dependencias de la app
+#   launcher.py       -> el lanzador que abre el navegador solo
+#                        (si falta, este workflow lo crea solo)
+#
+# COMO USARLO:
+#   1. Sube este archivo a .github/workflows/build-exe.yml
+#   2. En GitHub: pestana "Actions" > "Build FormularioPro EXE"
+#      > boton "Run workflow"
+#   3. Espera a que termine (varios minutos, corre en Windows)
+#   4. Al final de la corrida, baja el .exe desde "Artifacts"
+#      > "FormularioPro-exe" (viene en un .zip, descomprimelo)
+#
+# El usuario final solo hace doble clic en FormularioPro.exe:
+# no instala Python, no abre terminal, no ejecuta codigo.
+# Nota: el .exe pesa cientos de MB y la primera vez tarda
+# ~1 minuto en abrir. Como no tiene firma digital, Windows
+# puede advertir: "Mas informacion" > "Ejecutar de todos modos".
+# ============================================================
+
+name: Build FormularioPro EXE
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - "main.py"
+      - "launcher.py"
+      - "requirements.txt"
+      - ".github/workflows/build-exe.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build-exe:
+    name: Build on Windows
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install dependencies
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pyinstaller
+
+      - name: Ensure launcher.py exists
+        shell: pwsh
+        run: |
+          if (Test-Path "launcher.py") {
+            Write-Host "launcher.py encontrado en el repo."
+          } else {
+            Write-Host "launcher.py no encontrado: creandolo..."
+            @'
+          import os, sys, threading, time, webbrowser
+          from streamlit.web import cli as stcli
+
+          def _base():
+              if getattr(sys, "frozen", False):
+                  return sys._MEIPASS
+              return os.path.dirname(os.path.abspath(__file__))
+
+          def _open_browser():
+              url = "http://localhost:8501"
+              for _ in range(60):
+                  try:
+                      import urllib.request
+                      urllib.request.urlopen(url, timeout=1)
+                      break
+                  except Exception:
+                      time.sleep(1)
+              webbrowser.open(url)
+
+          if __name__ == "__main__":
+              main_py = os.path.join(_base(), "main.py")
+              threading.Thread(target=_open_browser, daemon=True).start()
+              sys.argv = ["streamlit", "run", main_py, "--server.port", "8501", "--server.headless", "true", "--browser.gatherUsageStats", "false"]
+              sys.exit(stcli.main())
+          '@ | Set-Content -Path "launcher.py" -Encoding UTF8
+          }
+
+      - name: Build EXE with PyInstaller
+        shell: pwsh
+        run: |
+          pyinstaller --onefile --noconsole --name FormularioPro --add-data "main.py;." --collect-all streamlit launcher.py
+
+      - name: Verify EXE was created
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "dist/FormularioPro.exe")) {
+            Write-Error "No se genero dist/FormularioPro.exe"
+            exit 1
+          }
+          $f = Get-Item "dist/FormularioPro.exe"
+          Write-Host ("OK: {0} ({1:N1} MB)" -f $f.FullName, ($f.Length / 1MB))
+
+      - name: Upload EXE as artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: FormularioPro-exe
+          path: dist/FormularioPro.exe
+          if-no-files-found: error
+          retention-days: 90
