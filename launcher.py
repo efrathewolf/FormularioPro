@@ -1,11 +1,14 @@
 import os, sys, threading, time, webbrowser
 from streamlit.web import cli as stcli
 
-# La configuracion va por variables de entorno, no por banderas:
-# dentro del .exe Streamlit arranca en modo desarrollo y la bandera
-# --server.port choca con ese modo (RuntimeError).
-os.environ["STREAMLIT_GLOBAL_DEVELOPMENTMODE"] = "false"
-os.environ["STREAMLIT_SERVER_PORT"] = "8501"
+# Dentro del .exe, Streamlit arranca en modo desarrollo (su config.py
+# queda fuera de site-packages al desempaquetar PyInstaller) y en ese
+# modo NO se le puede fijar el puerto: ni por bandera --server.port ni
+# por variable de entorno, en ambos casos se queja igual. El puerto por
+# defecto ya es 8501, asi que no se fija nada.
+# Ademas se apaga el modo desarrollo con su variable correcta
+# (STREAMLIT_GLOBAL_DEVELOPMENT_MODE, con guion bajo antes de MODE).
+os.environ["STREAMLIT_GLOBAL_DEVELOPMENT_MODE"] = "false"
 os.environ["STREAMLIT_SERVER_HEADLESS"] = "true"
 os.environ["STREAMLIT_BROWSER_GATHERUSAGESTATS"] = "false"
 
